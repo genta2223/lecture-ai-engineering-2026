@@ -61,6 +61,26 @@ resource "aws_cloudwatch_log_group" "chat_lambda" {
   retention_in_days = var.log_retention_days
 }
 
+data "aws_secretsmanager_secret" "gemini_api_key" {
+  name = "simplechat/gemini-api-key"
+}
+
+resource "aws_iam_role_policy" "chat_lambda_secrets" {
+  name = "secretsmanager-read"
+  role = aws_iam_role.chat_lambda.id
+
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Effect   = "Allow"
+        Action   = ["secretsmanager:GetSecretValue"]
+        Resource = [data.aws_secretsmanager_secret.gemini_api_key.arn]
+      }
+    ]
+  })
+}
+
 # lambda/ ディレクトリを zip にまとめる
 data "archive_file" "chat_lambda" {
   type        = "zip"
@@ -83,14 +103,16 @@ resource "aws_lambda_function" "chat" {
 
   environment {
     variables = {
-      MODEL_ID                = var.model_id
-      SHARED_BEDROCK_ROLE_ARN = var.shared_bedrock_role_arn
+      MODEL_ID                   = var.model_id
+      SHARED_BEDROCK_ROLE_ARN    = var.shared_bedrock_role_arn
+      GEMINI_API_KEY_SECRET_ARN  = data.aws_secretsmanager_secret.gemini_api_key.arn
     }
   }
 
   depends_on = [
     aws_iam_role_policy_attachment.chat_lambda_basic,
     aws_iam_role_policy.chat_lambda_bedrock,
+    aws_iam_role_policy.chat_lambda_secrets,
     aws_cloudwatch_log_group.chat_lambda,
   ]
 }
